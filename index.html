@@ -1,0 +1,137 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Alg Trainer</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main>
+
+  <!-- ===================== SETUP SCREEN ===================== -->
+  <section id="setupScreen">
+    <h1>Alg Trainer</h1>
+    <p class="muted">Pick your cases and a speed, then spam reps. Only the cube is shown. The scramble and algorithm stay hidden until you hit Reveal.</p>
+
+    <div class="panel row">
+      <label>Cube
+        <select id="puzzleSelect"></select>
+      </label>
+      <label>Alg set
+        <select id="setSelect"></select>
+      </label>
+    </div>
+
+    <div class="panel">
+      <label for="secondsRange">Time per case: <strong id="secondsLabel">3.0 s</strong></label>
+      <div class="row">
+        <input type="range" id="secondsRange" min="0.5" max="30" step="0.5" value="3">
+        <input type="number" id="secondsNumber" min="0.5" max="30" step="0.5" value="3">
+        <span class="muted">sec</span>
+      </div>
+
+      <div class="row options">
+        <label class="inline"><input type="radio" name="order" value="shuffle"> Shuffle</label>
+        <label class="inline"><input type="radio" name="order" value="selected"> In the order I selected them</label>
+      </div>
+      <div class="row options">
+        <label class="inline"><input type="checkbox" id="soundChk"> Beep on each case</label>
+        <label class="inline"><input type="checkbox" id="showNameChk"> Show case name under the cube</label>
+      </div>
+    </div>
+
+    <div class="panel">
+      <div class="row between">
+        <h2>Cases <span id="selCount" class="muted"></span></h2>
+        <div class="row">
+          <button type="button" id="selectAllBtn" class="btn small">Select all</button>
+          <button type="button" id="selectNoneBtn" class="btn small">Select none</button>
+        </div>
+      </div>
+
+      <div class="row presets">
+        <select id="presetSelect"></select>
+        <button type="button" id="savePresetBtn" class="btn small">Save selection as list...</button>
+        <button type="button" id="deletePresetBtn" class="btn small">Delete list</button>
+      </div>
+
+      <div id="caseGrid" class="grid"></div>
+    </div>
+
+    <button type="button" id="startBtn" class="btn primary big">Start</button>
+  </section>
+
+  <!-- ===================== SESSION SCREEN ===================== -->
+  <section id="sessionScreen" hidden>
+    <div class="infoRow">
+      <span id="repLabel">Rep 0</span>
+      <span id="timeLabel">0:00</span>
+      <span>Left: <strong id="leftLabel">-</strong> s</span>
+    </div>
+
+    <div class="stage" id="stage">
+      <img id="caseImg" alt="" hidden>
+      <div id="placeholder" class="placeholder" hidden>
+        <p>Image not found</p>
+        <p class="muted" id="placeholderText"></p>
+      </div>
+      <div id="overlay" class="overlay" hidden>
+        <div id="overlayBig" class="big"></div>
+        <div id="overlaySmall" class="small"></div>
+      </div>
+    </div>
+
+    <div class="bar"><div id="barFill"></div></div>
+    <div id="caseName" class="caseName"></div>
+
+    <div class="controls" id="controls">
+      <button type="button" id="pauseBtn" class="btn">Pause (Space)</button>
+      <button type="button" id="revealBtn" class="btn">Reveal (R)</button>
+      <button type="button" id="missBtn" class="btn">Missed it (M)</button>
+      <button type="button" id="skipBtn" class="btn">Skip (&rarr;)</button>
+      <button type="button" id="stopBtn" class="btn danger">Stop (Esc)</button>
+    </div>
+
+    <div id="revealPanel" class="panel reveal" hidden>
+      <h2 id="revealName"></h2>
+      <h3>Scramble <span id="scrambleNote" class="muted"></span></h3>
+      <pre id="revealScramble"></pre>
+      <h3>Solution</h3>
+      <pre id="revealSolution"></pre>
+      <button type="button" id="resumeBtn" class="btn primary">Resume (Space) - restarts the timer on this case</button>
+    </div>
+
+    <p class="muted hint">Tip: on a phone, tap the cube to pause.</p>
+  </section>
+
+  <!-- ===================== SUMMARY SCREEN ===================== -->
+  <section id="summaryScreen" hidden>
+    <h1>Session finished</h1>
+    <div class="panel row stats">
+      <div><div class="statBig" id="sumReps">0</div><div class="muted">reps</div></div>
+      <div><div class="statBig" id="sumTime">0:00</div><div class="muted">time drilling</div></div>
+    </div>
+
+    <div class="panel">
+      <table>
+        <thead><tr><th>Case</th><th>Shown</th><th>Missed</th></tr></thead>
+        <tbody id="sumBody"></tbody>
+      </table>
+    </div>
+
+    <div class="row">
+      <button type="button" id="againBtn" class="btn primary">Run again</button>
+      <button type="button" id="drillMissedBtn" class="btn">Drill missed ones only</button>
+      <button type="button" id="backBtn" class="btn">Back to setup</button>
+    </div>
+  </section>
+
+</main>
+
+<noscript><p style="padding:20px">This page needs JavaScript turned on.</p></noscript>
+
+<script src="algs.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
