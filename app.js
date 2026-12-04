@@ -35,7 +35,7 @@
   // Reverse an algorithm: "R U R' U2" -> "U2 R U' R'"
   function invertAlg(alg) {
     const tokens = alg
-      .replace(/[\u2019\u2018`]/g, "'")
+      .replace(/[’‘`]/g, "'")
       .replace(/[()\[\],]/g, " ")
       .trim()
       .split(/\s+/)
@@ -59,24 +59,59 @@
 
   const KEY_SETTINGS = "cubetrainer.settings";
   let settings = Object.assign(
-    { puzzle: null, set: null, seconds: 3, order: "shuffle", sound: false, showName: false },
+    { puzzle: null, set: null, seconds: 3, rounds: 0, order: "shuffle", sound: false, showName: false },
     store.get(KEY_SETTINGS, {})
   );
   if (!ALGS[settings.puzzle]) settings.puzzle = Object.keys(ALGS)[0];
   if (!ALGS[settings.puzzle][settings.set]) settings.set = Object.keys(ALGS[settings.puzzle])[0];
   settings.seconds = clamp(Number(settings.seconds) || 3, 0.5, 30);
+  settings.rounds = clamp(Math.round(Number(settings.rounds) || 0), 0, 999);
   const saveSettings = () => store.set(KEY_SETTINGS, settings);
 
-  const casesOf = () => Object.keys((ALGS[settings.puzzle] || {})[settings.set] || {});
+  const casesIn = (puzzle, set) => Object.keys(((ALGS[puzzle] || {})[set]) || {});
+  const casesOf = () => casesIn(settings.puzzle, settings.set);
+
+  // setup + algorithm text for one case ("solution"/"scramble" still work as old names)
+  function caseTexts(puzzle, set, name) {
+    const e = (((ALGS[puzzle] || {})[set]) || {})[name] || {};
+    const alg = String(e.algorithm || e.solution || "").trim();
+    let setup = String(e.setup || e.scramble || "").trim();
+    let auto = false;
+    if (!setup && alg) { setup = invertAlg(alg); auto = true; }
+    return { alg, setup, auto };
+  }
+
+  /* ================================================================
+     Screens + tabs
+     ================================================================ */
+  const screens = {
+    setup: $("setupScreen"),
+    session: $("sessionScreen"),
+    summary: $("summaryScreen"),
+    review: $("reviewScreen"),
+  };
+  function showScreen(name) {
+    for (const k of Object.keys(screens)) screens[k].hidden = k !== name;
+    $("tabs").hidden = name === "session";
+    $("tabTrain").classList.toggle("on", name !== "review");
+    $("tabReview").classList.toggle("on", name === "review");
+    window.scrollTo(0, 0);
+  }
+  $("tabTrain").addEventListener("click", () => showScreen("setup"));
+  $("tabReview").addEventListener("click", () => showScreen("review"));
 
   /* ================================================================
      Setup screen
      ================================================================ */
   const puzzleSelect = $("puzzleSelect");
   const setSelect = $("setSelect");
+  const reviewPuzzle = $("reviewPuzzle");
+  const reviewSet = $("reviewSet");
   const secondsRange = $("secondsRange");
   const secondsNumber = $("secondsNumber");
   const secondsLabel = $("secondsLabel");
+  const roundsNumber = $("roundsNumber");
+  const roundsInfo = $("roundsInfo");
   const caseGrid = $("caseGrid");
   const selCount = $("selCount");
   const startBtn = $("startBtn");
@@ -136,6 +171,7 @@
     }
     selCount.textContent = `(${selected.length} of ${casesOf().length} selected)`;
     startBtn.disabled = selected.length === 0;
+    updateRoundsInfo();
   }
 
   $("selectAllBtn").addEventListener("click", () => {
@@ -194,27 +230,41 @@
     renderPresets();
   });
 
-  // ----- cube / set dropdowns -----
+  // ----- cube / set dropdowns (the Train and Review tabs share them) -----
   function refreshSets() {
-    fillSelect(setSelect, Object.keys(ALGS[settings.puzzle]), settings.set);
+    const sets = Object.keys(ALGS[settings.puzzle]);
+    fillSelect(setSelect, sets, settings.set);
+    fillSelect(reviewSet, sets, settings.set);
     settings.set = setSelect.value;
+    puzzleSelect.value = settings.puzzle;
+    reviewPuzzle.value = settings.puzzle;
     saveSettings();
     loadSelection();
     renderPresets();
     renderGrid();
+    renderReviewGrid();
+    clearReview();
   }
-  puzzleSelect.addEventListener("change", () => {
-    settings.puzzle = puzzleSelect.value;
-    settings.set = Object.keys(ALGS[settings.puzzle])[0];
+  function changePuzzle(p) {
+    settings.puzzle = p;
+    settings.set = Object.keys(ALGS[p])[0];
     refreshSets();
-  });
-  setSelect.addEventListener("change", () => {
-    settings.set = setSelect.value;
+  }
+  function changeSet(s) {
+    settings.set = s;
+    setSelect.value = s;
+    reviewSet.value = s;
     saveSettings();
     loadSelection();
     renderPresets();
     renderGrid();
-  });
+    renderReviewGrid();
+    clearReview();
+  }
+  puzzleSelect.addEventListener("change", () => changePuzzle(puzzleSelect.value));
+  reviewPuzzle.addEventListener("change", () => changePuzzle(reviewPuzzle.value));
+  setSelect.addEventListener("change", () => changeSet(setSelect.value));
+  reviewSet.addEventListener("change", () => changeSet(reviewSet.value));
 
   // ----- timer slider + number box (0.5 to 30 sec) -----
   function setSeconds(v) {
@@ -228,6 +278,26 @@
   secondsRange.addEventListener("input", () => setSeconds(secondsRange.value));
   secondsNumber.addEventListener("change", () => setSeconds(secondsNumber.value));
 
+  // ----- rounds (0 = unlimited) -----
+  function updateRoundsInfo() {
+    const n = selected.length;
+    const r = settings.rounds;
+    if (r === 0) {
+      roundsInfo.textContent = "Unlimited - runs until you stop it";
+    } else {
+      roundsInfo.textContent = `${n} case${n === 1 ? "" : "s"} x ${r} round${r === 1 ? "" : "s"} = ${n * r} reps`;
+    }
+  }
+  function setRounds(v) {
+    v = clamp(Math.round(Number(v) || 0), 0, 999);
+    settings.rounds = v;
+    roundsNumber.value = v;
+    saveSettings();
+    updateRoundsInfo();
+  }
+  roundsNumber.addEventListener("input", () => setRounds(roundsNumber.value));
+  roundsNumber.addEventListener("change", () => setRounds(roundsNumber.value));
+
   // ----- order + options -----
   document.querySelectorAll('input[name="order"]').forEach((r) => {
     r.checked = r.value === settings.order;
@@ -239,15 +309,6 @@
   $("soundChk").addEventListener("change", (e) => { settings.sound = e.target.checked; saveSettings(); });
   $("showNameChk").checked = settings.showName;
   $("showNameChk").addEventListener("change", (e) => { settings.showName = e.target.checked; saveSettings(); });
-
-  /* ================================================================
-     Screens
-     ================================================================ */
-  const screens = { setup: $("setupScreen"), session: $("sessionScreen"), summary: $("summaryScreen") };
-  function showScreen(name) {
-    for (const k of Object.keys(screens)) screens[k].hidden = k !== name;
-    window.scrollTo(0, 0);
-  }
 
   /* ================================================================
      Sound
@@ -296,12 +357,20 @@
   const imageCache = new Map();
   let extPref = null; // remember the extension that worked last, try it first
 
-  function candidateUrls(name) {
-    const entry = ALGS[S.puzzle][S.set][name] || {};
+  function candidateUrls(puzzle, set, name) {
+    const entry = (((ALGS[puzzle] || {})[set]) || {})[name] || {};
     if (entry.image) return [entry.image];
-    const base = `images/${encodeURIComponent(S.puzzle)}/${encodeURIComponent(S.set)}/${encodeURIComponent(name)}`;
     const exts = extPref ? [extPref, ...IMG_EXTS.filter((e) => e !== extPref)] : IMG_EXTS;
-    return exts.map((e) => `${base}.${e}`);
+    // "Case 1" also tries "Case1" in case the file has no space
+    const names = [name];
+    const noSpace = name.replace(/\s+/g, "");
+    if (noSpace !== name) names.push(noSpace);
+    const urls = [];
+    for (const n of names) {
+      const base = `images/${encodeURIComponent(puzzle)}/${encodeURIComponent(set)}/${encodeURIComponent(n)}`;
+      for (const e of exts) urls.push(`${base}.${e}`);
+    }
+    return urls;
   }
 
   function canLoad(url) {
@@ -313,12 +382,12 @@
     });
   }
 
-  function resolveImage(name) {
-    const key = `${S.puzzle}/${S.set}/${name}`;
+  function resolveImage(name, puzzle, set) {
+    const key = `${puzzle}/${set}/${name}`;
     if (!imageCache.has(key)) {
       imageCache.set(key, (async () => {
-        const entry = ALGS[S.puzzle][S.set][name] || {};
-        for (const url of candidateUrls(name)) {
+        const entry = (((ALGS[puzzle] || {})[set]) || {})[name] || {};
+        for (const url of candidateUrls(puzzle, set, name)) {
           if (await canLoad(url)) {
             if (!entry.image) extPref = url.split(".").pop();
             return url;
@@ -329,6 +398,72 @@
     }
     return imageCache.get(key);
   }
+
+  /* ================================================================
+     Review tab
+     ================================================================ */
+  const reviewGrid = $("reviewGrid");
+  const reviewDetail = $("reviewDetail");
+  const reviewImg = $("reviewImg");
+  const reviewNoImg = $("reviewNoImg");
+  const review = { name: null, token: 0 };
+
+  function renderReviewGrid() {
+    reviewGrid.textContent = "";
+    for (const name of casesOf()) {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = "chip";
+      b.textContent = name;
+      b.dataset.name = name;
+      b.addEventListener("click", () => showReviewCase(name));
+      reviewGrid.appendChild(b);
+    }
+  }
+
+  function clearReview() {
+    review.name = null;
+    review.token++;
+    reviewDetail.hidden = true;
+    for (const b of reviewGrid.children) b.classList.remove("on");
+  }
+
+  async function showReviewCase(name) {
+    const puzzle = settings.puzzle;
+    const set = settings.set;
+    review.name = name;
+    const token = ++review.token;
+    for (const b of reviewGrid.children) b.classList.toggle("on", b.dataset.name === name);
+
+    const t = caseTexts(puzzle, set, name);
+    $("reviewName").textContent = `${set} - ${name}`;
+    $("reviewSetup").textContent = t.setup || "Not added yet";
+    $("reviewSetupNote").textContent = t.auto ? "(auto-made by reversing the algorithm)" : "";
+    $("reviewAlgorithm").textContent = t.alg || "Not added yet (add it in algs.js)";
+    reviewImg.hidden = true;
+    reviewNoImg.hidden = true;
+    reviewDetail.hidden = false;
+    reviewDetail.scrollIntoView({ block: "nearest", behavior: "smooth" });
+
+    const url = await resolveImage(name, puzzle, set);
+    if (token !== review.token) return;
+    if (url) {
+      reviewImg.src = url;
+      reviewImg.hidden = false;
+    } else {
+      reviewNoImg.hidden = false;
+      reviewNoImg.textContent = `Image not found. Looked for images/${puzzle}/${set}/${name}.jpg (or .png etc.)`;
+    }
+  }
+
+  function stepReview(delta) {
+    const all = casesOf();
+    if (!all.length) return;
+    const i = review.name ? all.indexOf(review.name) : (delta > 0 ? -1 : 0);
+    showReviewCase(all[(((i + delta) % all.length) + all.length) % all.length]);
+  }
+  $("reviewPrev").addEventListener("click", () => stepReview(-1));
+  $("reviewNext").addEventListener("click", () => stepReview(1));
 
   /* ================================================================
      Session
@@ -346,13 +481,16 @@
   const timeLabel = $("timeLabel");
   const leftLabel = $("leftLabel");
   const missBtn = $("missBtn");
+  const lastBtn = $("lastBtn");
   const revealPanel = $("revealPanel");
 
   const S = {
     phase: "idle", // idle | countdown | running | paused | revealed
     puzzle: null, set: null, list: [], order: "shuffle", showName: false,
+    total: 0, // total reps for this session, 0 = unlimited
     bag: [], bagIdx: 0, lastPulled: null, queue: [],
     current: null, shown: false, curMissed: false,
+    prevName: null, prevMissed: false, // the case before the current one
     caseStart: null, duration: 3000, sessionMs: 0, lastFrame: 0, reps: 0,
     stats: {}, missedList: [],
     showToken: 0, cdTimer: null, raf: null,
@@ -384,7 +522,7 @@
     while (S.queue.length < 4) {
       const n = pullNext();
       S.queue.push(n);
-      resolveImage(n);
+      resolveImage(n, S.puzzle, S.set);
     }
   }
 
@@ -399,23 +537,27 @@
   const hideReveal = () => { revealPanel.hidden = true; };
 
   function updateLabels() {
-    repLabel.textContent = "Rep " + S.reps;
+    repLabel.textContent = S.total ? `Rep ${S.reps} / ${S.total}` : "Rep " + S.reps;
     timeLabel.textContent = fmtTime(S.sessionMs);
   }
 
+  function updateMissBtn() {
+    missBtn.classList.toggle("on", S.curMissed);
+    missBtn.textContent = S.curMissed ? "Marked missed (M)" : "Missed it (M)";
+  }
+
+  function updateLastBtn() {
+    lastBtn.disabled = !S.prevName;
+    lastBtn.classList.toggle("on", S.prevMissed);
+    lastBtn.textContent = S.prevMissed ? "Last marked missed (L)" : "Last was missed (L)";
+  }
+
   function fillReveal() {
-    const entry = ALGS[S.puzzle][S.set][S.current] || {};
-    const sol = (entry.solution || "").trim();
-    let scr = (entry.scramble || "").trim();
-    let note = "";
-    if (!scr && sol) {
-      scr = invertAlg(sol);
-      note = "(auto-made by reversing the solution)";
-    }
+    const t = caseTexts(S.puzzle, S.set, S.current);
     $("revealName").textContent = `${S.set} - ${S.current}`;
-    $("revealScramble").textContent = scr || "Not added yet";
-    $("scrambleNote").textContent = note;
-    $("revealSolution").textContent = sol || "Not added yet (add it in algs.js)";
+    $("revealSetup").textContent = t.setup || "Not added yet";
+    $("setupNote").textContent = t.auto ? "(auto-made by reversing the algorithm)" : "";
+    $("revealAlgorithm").textContent = t.alg || "Not added yet (add it in algs.js)";
   }
 
   // ----- showing a case -----
@@ -428,14 +570,19 @@
 
   async function showCase(name) {
     const token = ++S.showToken;
+    // the case we are leaving becomes "the last one" (only if it was actually shown)
+    if (S.current && S.shown) {
+      S.prevName = S.current;
+      S.prevMissed = S.curMissed;
+    }
     S.caseStart = null;
     S.shown = false;
     S.current = name;
     S.curMissed = false;
-    missBtn.classList.remove("on");
-    missBtn.textContent = "Missed it (M)";
+    updateMissBtn();
+    updateLastBtn();
 
-    const url = await resolveImage(name);
+    const url = await resolveImage(name, S.puzzle, S.set);
     if (token !== S.showToken || S.phase === "idle") return;
 
     if (url) {
@@ -476,7 +623,14 @@
     const frac = clamp(elapsed / S.duration, 0, 1);
     barFill.style.width = (100 * (1 - frac)) + "%";
     leftLabel.textContent = (Math.max(0, S.duration - elapsed) / 1000).toFixed(1);
-    if (elapsed >= S.duration) nextCase();
+    if (elapsed >= S.duration) {
+      if (S.total && S.reps >= S.total) {
+        beep(1100, 200);
+        stopSession(); // all rounds done
+      } else {
+        nextCase();
+      }
+    }
   }
 
   // ----- start / countdown / stop -----
@@ -487,8 +641,10 @@
     S.order = settings.order;
     S.showName = settings.showName;
     S.duration = settings.seconds * 1000;
+    S.total = settings.rounds * list.length;
     S.bag = []; S.bagIdx = 0; S.lastPulled = null; S.queue = [];
-    S.current = null; S.shown = false; S.caseStart = null;
+    S.current = null; S.shown = false; S.caseStart = null; S.curMissed = false;
+    S.prevName = null; S.prevMissed = false;
     S.sessionMs = 0; S.reps = 0;
     S.stats = {};
     for (const n of list) S.stats[n] = { shown: 0, missed: 0 };
@@ -502,8 +658,8 @@
     caseNameEl.textContent = "";
     barFill.style.width = "100%";
     leftLabel.textContent = "-";
-    missBtn.classList.remove("on");
-    missBtn.textContent = "Missed it (M)";
+    updateMissBtn();
+    updateLastBtn();
     updateLabels();
     requestWakeLock();
 
@@ -578,23 +734,33 @@
 
   function skip() {
     if (S.phase === "idle" || S.phase === "countdown") return;
+    if (S.total && S.reps >= S.total) { stopSession(); return; }
     hideOverlay();
     hideReveal();
     S.phase = "running";
     nextCase();
   }
 
+  // mark the case on screen as missed (press again to undo)
   function toggleMissed() {
     if (S.phase === "idle" || S.phase === "countdown" || !S.shown || !S.current) return;
     S.curMissed = !S.curMissed;
     S.stats[S.current].missed += S.curMissed ? 1 : -1;
-    missBtn.classList.toggle("on", S.curMissed);
-    missBtn.textContent = S.curMissed ? "Marked missed (M)" : "Missed it (M)";
+    updateMissBtn();
+  }
+
+  // mark the case BEFORE the one on screen as missed (press again to undo)
+  function toggleLastMissed() {
+    if (S.phase === "idle" || S.phase === "countdown" || !S.prevName) return;
+    S.prevMissed = !S.prevMissed;
+    S.stats[S.prevName].missed += S.prevMissed ? 1 : -1;
+    updateLastBtn();
   }
 
   $("pauseBtn").addEventListener("click", togglePause);
   $("revealBtn").addEventListener("click", reveal);
   $("missBtn").addEventListener("click", toggleMissed);
+  $("lastBtn").addEventListener("click", toggleLastMissed);
   $("skipBtn").addEventListener("click", skip);
   $("stopBtn").addEventListener("click", stopSession);
   $("resumeBtn").addEventListener("click", resumeCurrent);
@@ -608,8 +774,19 @@
   });
 
   document.addEventListener("keydown", (e) => {
-    if (S.phase === "idle" || e.ctrlKey || e.metaKey || e.altKey) return;
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
     const k = e.key;
+
+    // Review tab: left/right arrows move between cases
+    if (S.phase === "idle") {
+      const tag = (e.target && e.target.tagName) || "";
+      if (!screens.review.hidden && tag !== "INPUT" && tag !== "SELECT" && tag !== "TEXTAREA") {
+        if (k === "ArrowRight") stepReview(1);
+        else if (k === "ArrowLeft") stepReview(-1);
+      }
+      return;
+    }
+
     if (k === " " || k === "Spacebar") {
       e.preventDefault();
       if (e.repeat) return;
@@ -619,6 +796,8 @@
       if (!e.repeat) reveal();
     } else if (k === "m" || k === "M") {
       if (!e.repeat) toggleMissed();
+    } else if (k === "l" || k === "L") {
+      if (!e.repeat) toggleLastMissed();
     } else if (k === "ArrowRight") {
       skip();
     } else if (k === "Escape") {
@@ -679,7 +858,9 @@
      Go
      ================================================================ */
   fillSelect(puzzleSelect, Object.keys(ALGS), settings.puzzle);
+  fillSelect(reviewPuzzle, Object.keys(ALGS), settings.puzzle);
   setSeconds(settings.seconds);
+  setRounds(settings.rounds);
   refreshSets();
   showScreen("setup");
 })();
